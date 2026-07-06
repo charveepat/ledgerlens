@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LedgerLens — Earnings Quality Screen</title>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #171e2e; --panel2: #1d2639; --line: #2a3550;
+    --text: #e8ecf4; --muted: #8b97ad; --accent: #4f8cff;
+    --red: #ff5d6c; --amber: #ffb454; --green: #3ddc97;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.55 -apple-system, "Segoe UI", Inter, sans-serif; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 32px 20px 80px; }
+  header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 6px; }
+  header h1 { font-size: 26px; letter-spacing: -0.5px; }
+  header h1 span { color: var(--accent); }
+  header .tag { color: var(--muted); font-size: 13px; }
+  .search { display: flex; gap: 10px; margin: 24px 0 8px; }
+  .search input { flex: 1; max-width: 280px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px 16px; color: var(--text); font-size: 16px; text-transform: uppercase; }
+  .search input:focus { outline: none; border-color: var(--accent); }
+  .search button { background: var(--accent); color: #fff; border: 0; border-radius: 10px;
+    padding: 12px 22px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .search button:disabled { opacity: 0.5; cursor: wait; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .error { background: #3a1d27; border: 1px solid var(--red); border-radius: 10px;
+    padding: 14px 18px; margin-top: 18px; color: #ffc9cf; display: none; }
+  #report { display: none; margin-top: 28px; }
+  .headline { display: flex; gap: 24px; align-items: center; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 14px; padding: 22px 26px; }
+  .dial { position: relative; width: 110px; height: 110px; flex: none; }
+  .dial svg { transform: rotate(-90deg); }
+  .dial .num { position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; }
+  .dial .num b { font-size: 28px; }
+  .dial .num i { font-style: normal; color: var(--muted); font-size: 12px; }
+  .headline h2 { font-size: 22px; }
+  .headline .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .gradechip { display: inline-block; margin-top: 10px; padding: 3px 12px; border-radius: 999px;
+    font-weight: 700; font-size: 14px; }
+  .narrative { background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px 24px; margin-top: 18px; }
+  .narrative h3, section h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.2px;
+    color: var(--muted); margin-bottom: 12px; }
+  .narrative p { color: #cfd7e4; }
+  .nar-meta { margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .aibtn { margin-top: 14px; background: transparent; border: 1px solid var(--accent);
+    color: var(--accent); border-radius: 8px; padding: 8px 16px; cursor: pointer; font-size: 13px; }
+  .aibtn:disabled { opacity: 0.5; cursor: wait; }
+  section { margin-top: 26px; }
+  .flags { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 720px) { .flags { grid-template-columns: 1fr; } .headline { flex-direction: column; text-align: center; } }
+  .flag { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--muted);
+    border-radius: 10px; padding: 14px 16px; }
+  .flag.high { border-left-color: var(--red); }
+  .flag.medium { border-left-color: var(--amber); }
+  .flag.low { border-left-color: #c9a7ff; }
+  .flag.good { border-left-color: var(--green); }
+  .flag b { font-size: 14px; }
+  .flag p { color: var(--muted); font-size: 13px; margin-top: 5px; }
+  .flag .cites { margin-top: 8px; font-size: 12px; }
+  .flag .cites a { color: var(--accent); text-decoration: none; margin-right: 10px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 14px; overflow: hidden; font-size: 13.5px; }
+  th, td { padding: 10px 14px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; color: var(--muted); }
+  thead th { background: var(--panel2); color: var(--muted); font-weight: 600; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.bad { color: var(--red); } td.ok { color: var(--green); }
+  .note { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+  footer { margin-top: 44px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Ledger<span>Lens</span></h1>
+    <div class="tag">Earnings-quality screens, cited to the 10-K</div>
+  </header>
+  <div class="search">
+    <input id="ticker" placeholder="Ticker — e.g. AAPL" maxlength="6"
+           onkeydown="if(event.key==='Enter')runScreen()">
+    <button id="go" onclick="runScreen()">Screen</button>
+  </div>
+  <div class="hint">US-listed 10-K filers. All figures from SEC EDGAR XBRL — nothing estimated.</div>
+  <div class="error" id="error"></div>
+
+  <div id="report">
+    <div class="headline">
+      <div class="dial">
+        <svg width="110" height="110" viewBox="0 0 110 110">
+          <circle cx="55" cy="55" r="48" fill="none" stroke="#2a3550" stroke-width="9"/>
+          <circle id="arc" cx="55" cy="55" r="48" fill="none" stroke="#4f8cff" stroke-width="9"
+                  stroke-linecap="round" stroke-dasharray="301.6" stroke-dashoffset="301.6"/>
+        </svg>
+        <div class="num"><b id="score">–</b><i>/ 100</i></div>
+      </div>
+      <div>
+        <h2 id="company"></h2>
+        <div class="sub" id="meta"></div>
+        <span class="gradechip" id="grade"></span>
+      </div>
+    </div>
+
+    <div class="narrative">
+      <h3>Analyst summary</h3>
+      <p id="narrative"></p>
+      <div class="nar-meta" id="narmeta"></div>
+      <button class="aibtn" id="aibtn" onclick="runScreen(true)">✨ Generate AI narrative (uses API credits)</button>
+    </div>
+
+    <section>
+      <h3>Red flags</h3>
+      <div class="flags" id="redflags"></div>
+    </section>
+    <section>
+      <h3>Strengths</h3>
+      <div class="flags" id="greenflags"></div>
+    </section>
+    <section>
+      <h3>Metric trends</h3>
+      <div style="overflow-x:auto"><table id="trend"></table></div>
+      <div class="note" id="coverage"></div>
+    </section>
+  </div>
+
+  <footer>
+    LedgerLens screens accounting quality from SEC filings. It is a research tool,
+    not investment advice. Beneish M-Score and Sloan accruals are statistical
+    screens — a flag is a reason to read the filing, not a conclusion.
+  </footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = {
+  pct: v => v==null ? '—' : (v*100).toFixed(1) + '%',
+  x:   v => v==null ? '—' : v.toFixed(2) + '×',
+  d:   v => v==null ? '—' : v.toFixed(0),
+  s2:  v => v==null ? '—' : v.toFixed(2),
+  bn:  v => v==null ? '—' : '$' + (Math.abs(v)>=1e9 ? (v/1e9).toFixed(1)+'B' : (v/1e6).toFixed(0)+'M'),
+};
+
+async function runScreen(ai=false) {
+  const t = $('ticker').value.trim().toUpperCase();
+  if (!t) return;
+  $('go').disabled = true; $('aibtn').disabled = true; $('error').style.display = 'none';
+  try {
+    const r = await fetch(`/api/screen/${t}${ai ? '?ai=true' : ''}`);
+    if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+    render(await r.json());
+  } catch (e) {
+    $('error').textContent = e.message; $('error').style.display = 'block';
+    $('report').style.display = 'none';
+  } finally {
+    $('go').disabled = false; $('aibtn').disabled = false;
+  }
+}
+
+function gradeColor(g) {
+  return {A:'#3ddc97', B:'#9fd65b', C:'#ffb454', D:'#ff8a5c', F:'#ff5d6c'}[g] || '#8b97ad';
+}
+
+function render(rep) {
+  $('report').style.display = 'block';
+  $('company').textContent = `${rep.company} (${rep.ticker})`;
+  const latest = rep.years[rep.years.length-1];
+  $('meta').textContent = `${latest.label} · CIK ${rep.cik} · ${rep.years.length} yrs analyzed`;
+  $('score').textContent = rep.score;
+  const c = gradeColor(rep.grade);
+  $('grade').textContent = 'Grade ' + rep.grade;
+  $('grade').style.background = c + '22'; $('grade').style.color = c;
+  const arc = $('arc');
+  arc.style.stroke = c;
+  arc.style.strokeDashoffset = 301.6 * (1 - rep.score/100);
+
+  $('narrative').textContent = rep.narrative.text;
+  if (rep.narrative.source === 'claude') {
+    $('narmeta').textContent = `AI narrative · ${rep.narrative.model} · $${rep.narrative.usd.toFixed(4)} this call · $${rep.narrative.total_usd.toFixed(4)} of $${rep.narrative.budget_usd.toFixed(2)} budget used`;
+    $('aibtn').style.display = 'none';
+  } else {
+    $('narmeta').textContent = rep.narrative.error ? `AI unavailable: ${rep.narrative.error}` : 'Deterministic summary (free). ';
+    $('aibtn').style.display = 'inline-block';
+  }
+
+  const flagCard = f => `<div class="flag ${f.severity}"><b>${f.title}</b><p>${f.detail}</p>
+    <div class="cites">${(f.citations||[]).map(c=>`<a href="${c.url}" target="_blank">${c.form} · filed ${c.filed}</a>`).join('')}</div></div>`;
+  $('redflags').innerHTML = rep.red_flags.length ? rep.red_flags.map(flagCard).join('') :
+    '<div class="flag good"><b>None triggered</b><p>No screen thresholds were breached in the latest fiscal year.</p></div>';
+  $('greenflags').innerHTML = rep.green_flags.length ? rep.green_flags.map(flagCard).join('') :
+    '<div class="flag"><b>None</b><p>No affirmative strengths triggered.</p></div>';
+
+  const rows = [
+    ['Revenue', y=>fmt.bn(y.revenue)],
+    ['Revenue growth', y=>fmt.pct(y.revenue_growth)],
+    ['Net income', y=>fmt.bn(y.net_income)],
+    ['Operating cash flow', y=>fmt.bn(y.cfo)],
+    ['Cash conversion (CFO/NI)', y=>fmt.x(y.cash_conversion), y=>y.cash_conversion!=null && y.cash_conversion<0.7 ? 'bad' : y.cash_conversion>=1 ? 'ok':''],
+    ['Accruals ratio', y=>fmt.pct(y.accruals_ratio), y=>y.accruals_ratio!=null && y.accruals_ratio>0.1 ? 'bad' : y.accruals_ratio<0 ? 'ok':''],
+    ['Gross margin', y=>fmt.pct(y.gross_margin)],
+    ['DSO (days)', y=>fmt.d(y.dso)],
+    ['Receivables growth', y=>fmt.pct(y.receivables_growth)],
+    ['Beneish M-Score', y=>fmt.s2(y.m_score), y=>y.m_score!=null && y.m_score>-1.78 ? 'bad':''],
+  ];
+  let html = '<thead><tr><th>Metric</th>' + rep.years.map(y=>`<th>${y.label}</th>`).join('') + '</tr></thead><tbody>';
+  for (const [name, get, cls] of rows) {
+    html += `<tr><td>${name}</td>` + rep.years.map(y=>`<td class="${cls?cls(y):''}">${get(y)}</td>`).join('') + '</tr>';
+  }
+  $('trend').innerHTML = html + '</tbody>';
+  $('coverage').textContent = rep.coverage_note || '';
+}
+</script>
+</body>
+</html>

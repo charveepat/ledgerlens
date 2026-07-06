@@ -1,0 +1,9 @@
+[project]
+name = "ledgerlens"
+version = "0.1.0"
+description = "Earnings-quality screens for US-listed companies, cited line-by-line to SEC filings"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
