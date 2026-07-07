@@ -84,7 +84,7 @@
            onkeydown="if(event.key==='Enter')runScreen()">
     <button id="go" onclick="runScreen()">Screen</button>
   </div>
-  <div class="hint">US-listed 10-K filers. All figures from SEC EDGAR XBRL — nothing estimated.</div>
+  <div class="hint">US-listed filers, including foreign companies with ADRs (Infosys, SAP, Toyota…). All figures from SEC EDGAR XBRL — nothing estimated.</div>
   <div class="error" id="error"></div>
 
   <div id="report">
@@ -149,12 +149,14 @@
 
 <script>
 const $ = id => document.getElementById(id);
+const CUR_SYMBOL = {USD:'$', INR:'₹', EUR:'€', JPY:'¥', GBP:'£', CNY:'¥', BRL:'R$', KRW:'₩', CHF:'CHF ', CAD:'C$', AUD:'A$'};
+let curSym = '$';
 const fmt = {
   pct: v => v==null ? '—' : (v*100).toFixed(1) + '%',
   x:   v => v==null ? '—' : v.toFixed(2) + '×',
   d:   v => v==null ? '—' : v.toFixed(0),
   s2:  v => v==null ? '—' : v.toFixed(2),
-  bn:  v => v==null ? '—' : '$' + (Math.abs(v)>=1e9 ? (v/1e9).toFixed(1)+'B' : (v/1e6).toFixed(0)+'M'),
+  bn:  v => v==null ? '—' : curSym + (Math.abs(v)>=1e12 ? (v/1e12).toFixed(1)+'T' : Math.abs(v)>=1e9 ? (v/1e9).toFixed(1)+'B' : (v/1e6).toFixed(0)+'M'),
 };
 
 async function runScreen(ai=false) {
@@ -181,7 +183,8 @@ function render(rep) {
   $('report').style.display = 'block';
   $('company').textContent = `${rep.company} (${rep.ticker})`;
   const latest = rep.years[rep.years.length-1];
-  $('meta').textContent = `${latest.label} · CIK ${rep.cik} · ${rep.years.length} yrs analyzed`;
+  curSym = CUR_SYMBOL[rep.currency] || (rep.currency + ' ');
+  $('meta').textContent = `${latest.label} · CIK ${rep.cik} · ${rep.years.length} yrs analyzed · reported in ${rep.currency}`;
   $('score').textContent = rep.score;
   const c = gradeColor(rep.grade);
   $('grade').textContent = 'Grade ' + rep.grade;

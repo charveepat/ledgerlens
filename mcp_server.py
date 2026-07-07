@@ -113,8 +113,10 @@ def ledgerlens_screen_ticker(params: ScreenInput) -> str:
 
     Args:
         params (ScreenInput):
-            - ticker (str): US-listed ticker, e.g. 'AAPL'. US-GAAP 10-K filers
-              only (foreign IFRS filers are not supported).
+            - ticker (str): US-listed ticker, e.g. 'AAPL'. Covers domestic 10-K
+              filers and foreign 20-F filers under IFRS (e.g. INFY, SAP, TM);
+              figures are in the filer's reporting currency (see 'currency').
+              Some foreign ADRs submit no XBRL to EDGAR and cannot be screened.
             - response_format: 'markdown' (compact report, default) or 'json'
               (full per-year metric series and Beneish components).
 

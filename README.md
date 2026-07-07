@@ -94,7 +94,8 @@ narrative — every call logged to the shared spend ledger.
 ## How it works
 
 ```
-app/edgar.py        ticker → CIK → XBRL companyfacts → annual series + citations
+app/edgar.py        ticker → CIK → XBRL companyfacts (US-GAAP + IFRS) → annual
+                    series + citations, in the filer's reporting currency
 app/metrics.py       deterministic metrics, red/green flags, composite 0-100 score
 app/narrative.py     analyst summary: free template, or Claude (budget-guarded)
 app/filing_text.py   fetches the latest 10-K document, splits it into real prose sections
@@ -147,8 +148,11 @@ have a ~30-60s cold start — expected behavior, not a bug.
 
 ## Known limitations (v1)
 
-- Annual (10-K) data only — quarterly screening is the next milestone.
-- US-GAAP filers only; foreign IFRS filers are not supported.
+- Annual (10-K / 20-F) data only — quarterly screening is the next milestone.
+- Covers US-GAAP filers and foreign 20-F filers under IFRS (Indian ADRs like
+  Infosys, plus SAP, Toyota, etc.), reported in the filer's own currency. Some
+  foreign ADRs (e.g. certain banks) submit no XBRL to EDGAR and can't be
+  screened. Native BSE/NSE coverage is on the roadmap.
 - Accrual-based screens are not meaningful for banks and insurers.
 - Statistical screens have false positives by design: hypergrowth companies
   trip Beneish-style signals. A flag is a reason to read the filing, not a

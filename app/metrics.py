@@ -265,6 +265,7 @@ def run_screen(s: AnnualSeries) -> dict:
         "ticker": s.ticker,
         "company": s.name,
         "cik": s.cik,
+        "currency": s.currency,
         "years": years,
         "red_flags": red,
         "green_flags": green,

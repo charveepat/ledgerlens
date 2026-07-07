@@ -30,7 +30,9 @@ CACHE_DIR = Path(__file__).resolve().parent.parent / ".cache"
 TICKER_TTL = 7 * 86400   # ticker map changes rarely
 FACTS_TTL = 86400        # company facts refresh daily
 
-ANNUAL_FORMS = {"10-K", "10-K/A"}
+# 10-K: domestic filers; 20-F: foreign private issuers (IFRS, incl. Indian
+# ADRs like Infosys); 40-F: Canadian filers under MJDS.
+ANNUAL_FORMS = {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"}
 
 # Concept name -> ordered fallback list of us-gaap tags. Filers pick different
 # tags for the same economic line item; first tag with usable annual data wins.
@@ -68,6 +70,25 @@ CONCEPT_TAGS: dict[str, list[str]] = {
     "long_term_debt": ["LongTermDebtNoncurrent", "LongTermDebt"],
 }
 
+# Same concepts in the IFRS taxonomy (ifrs-full), used by 20-F foreign filers.
+# SG&A and long-term debt have no clean single IFRS tag; the metrics engine
+# degrades gracefully (5-variable M-Score) when they are absent.
+IFRS_CONCEPT_TAGS: dict[str, list[str]] = {
+    "revenue": ["Revenue", "RevenueFromContractsWithCustomers", "RevenueFromSaleOfGoods"],
+    "net_income": ["ProfitLoss", "ProfitLossAttributableToOwnersOfParent"],
+    "cfo": ["CashFlowsFromUsedInOperatingActivities"],
+    "assets": ["Assets"],
+    "current_assets": ["CurrentAssets"],
+    "receivables": ["TradeAndOtherCurrentReceivables", "CurrentTradeReceivables",
+                    "TradeReceivables"],
+    "inventory": ["Inventories"],
+    "gross_profit": ["GrossProfit"],
+    "cogs": ["CostOfSales"],
+    "ppe_net": ["PropertyPlantAndEquipment"],
+    "dep_amort": ["DepreciationAndAmortisationExpense", "DepreciationExpense"],
+    "current_liabilities": ["CurrentLiabilities"],
+}
+
 # Flow concepts cover a ~1 year duration; everything else is a point-in-time
 # balance measured at fiscal year end.
 FLOW_CONCEPTS = {"revenue", "net_income", "cfo", "cogs", "gross_profit", "dep_amort", "sga"}
@@ -99,6 +120,7 @@ class AnnualSeries:
     cik: int
     ticker: str
     name: str
+    currency: str = "USD"  # reporting currency of the extracted figures
     fiscal_year_ends: list[str] = field(default_factory=list)  # ISO dates
     data: dict[str, dict[str, DataPoint]] = field(default_factory=dict)  # concept -> end_date -> point
 
@@ -158,35 +180,68 @@ def _annual_entries(entries: list[dict], is_flow: bool) -> dict[str, dict]:
     return best
 
 
+def _pick_currency(taxonomies: list[dict]) -> str:
+    """Choose the reporting currency: the unit with the deepest annual
+    net-income history. Old 20-Fs sometimes include one-off USD "convenience
+    translations" — never let a stray year outvote the real series
+    (SAP: EUR 55 entries vs USD 2). All concepts are then extracted in this
+    one currency so ratios never mix units."""
+    counts: dict[str, int] = {}
+    anchor_tags = CONCEPT_TAGS["net_income"] + IFRS_CONCEPT_TAGS["net_income"]
+    for taxo in taxonomies:
+        for tag in anchor_tags:
+            for unit, entries in taxo.get(tag, {}).get("units", {}).items():
+                n = sum(1 for e in entries if e.get("form") in ANNUAL_FORMS)
+                counts[unit] = counts.get(unit, 0) + n
+    if not counts:
+        return "USD"
+    best = max(counts.values())
+    if counts.get("USD", 0) >= best:  # ties go to USD
+        return "USD"
+    return max(counts, key=counts.get)
+
+
 def fetch_annual_series(ticker: str, years: int = 6) -> AnnualSeries:
     cik, name = resolve_ticker(ticker)
-    facts = _cached_get(FACTS_URL.format(cik=cik), f"facts_{cik}.json", FACTS_TTL)
-    gaap = facts.get("facts", {}).get("us-gaap")
-    if not gaap:
+    try:
+        facts = _cached_get(FACTS_URL.format(cik=cik), f"facts_{cik}.json", FACTS_TTL)
+    except EdgarError:
         raise EdgarError(
-            f"{ticker} has no US-GAAP facts (likely a foreign filer using IFRS) — not supported in v1."
+            f"{ticker} ({name}) files with the SEC but submits no structured XBRL "
+            f"facts to EDGAR — common for some foreign ADR filers. Cannot screen."
+        )
+    gaap = facts.get("facts", {}).get("us-gaap") or {}
+    ifrs = facts.get("facts", {}).get("ifrs-full") or {}
+    if not gaap and not ifrs:
+        raise EdgarError(
+            f"{ticker} has no structured US-GAAP or IFRS facts on EDGAR — cannot screen."
         )
 
-    series = AnnualSeries(cik=cik, ticker=ticker.upper(), name=name)
+    currency = _pick_currency([gaap, ifrs])
+    series = AnnualSeries(cik=cik, ticker=ticker.upper(), name=name, currency=currency)
 
-    for concept, tags in CONCEPT_TAGS.items():
+    concepts = set(CONCEPT_TAGS) | set(IFRS_CONCEPT_TAGS)
+    for concept in concepts:
         is_flow = concept in FLOW_CONCEPTS
-        # Merge across fallback tags, priority-first: filers switch tags between
-        # years (e.g. ASC 606 adoption), so no single tag may cover the window.
+        # Merge across taxonomies and fallback tags, priority-first: filers
+        # switch tags between years (ASC 606, taxonomy updates), so no single
+        # tag may cover the window.
         merged: dict[str, DataPoint] = {}
-        for tag in tags:
-            units = gaap.get(tag, {}).get("units", {})
-            entries = units.get("USD") or []
-            for end, e in _annual_entries(entries, is_flow).items():
-                if end not in merged:
-                    merged[end] = DataPoint(
-                        value=float(e["val"]),
-                        tag=tag,
-                        accn=e.get("accn", ""),
-                        form=e.get("form", ""),
-                        filed=e.get("filed", ""),
-                        fy_label=f"FY{e.get('fy', date.fromisoformat(end).year)}",
-                    )
+        for taxo, tags in ((gaap, CONCEPT_TAGS.get(concept, [])),
+                           (ifrs, IFRS_CONCEPT_TAGS.get(concept, []))):
+            for tag in tags:
+                units = taxo.get(tag, {}).get("units", {})
+                entries = units.get(currency) or []
+                for end, e in _annual_entries(entries, is_flow).items():
+                    if end not in merged:
+                        merged[end] = DataPoint(
+                            value=float(e["val"]),
+                            tag=tag,
+                            accn=e.get("accn", ""),
+                            form=e.get("form", ""),
+                            filed=e.get("filed", ""),
+                            fy_label=f"FY{e.get('fy', date.fromisoformat(end).year)}",
+                        )
         if len(merged) >= 2:  # need at least 2 years for trends
             series.data[concept] = merged
 
