@@ -17,6 +17,15 @@ fallback). Each red flag links to the exact 10-K it was computed from.
 | NVDA   | FY2026 | C     | 64    | 0.86       | 10.9%    | -1.15   | 2         |
 ```
 
+Then ask it a question in plain English and get an answer grounded in the
+actual 10-K text, cited by Item section:
+
+> **Q: What does the company say about foreign currency risk?**
+> Apple faces substantial foreign exchange exposure across multiple
+> dimensions (Item 1A — Risk Factors, Item 7A — Market Risk)... Using a
+> Value-at-Risk model with 95% confidence, Apple estimates a maximum one-day
+> loss of $590 million (2025)... (Item 7A)
+
 ## Why I built this
 
 I've never worked in equity research. I come from FP&A, and I kept reading about
@@ -61,16 +70,39 @@ and `ledgerlens_compare_peers` (ranked comparison of 2–8 tickers). The server
 returns deterministic, filing-cited data — the calling agent does the narration,
 so it can't misquote a number that isn't in a 10-K.
 
+## RAG: ask the filing a question
+
+Beyond the structured XBRL screen, LedgerLens now indexes the prose of a
+company's latest 10-K (Business, Risk Factors, MD&A, Market Risk) so you can
+ask it open-ended questions instead of only reading computed ratios.
+
+Pipeline: fetch the filing HTML from EDGAR → strip it to clean text → split
+into real sections (a gap-based heuristic tells the actual "Item 1A. Risk
+Factors" body apart from its one-line table-of-contents entry) → chunk into
+~180-word overlapping windows → embed each chunk locally with Chroma's bundled
+all-MiniLM-L6-v2 ONNX model (no embedding API, no extra cost) → store in a
+persistent Chroma collection on disk, one per (ticker, filing accession) →
+at query time, retrieve the top-5 most relevant chunks → Claude answers using
+*only* those excerpts, citing which Item section backs each claim, and admits
+when the filing doesn't address the question.
+
+Try it: run a screen, then ask something like *"How does management describe
+the trend in gross margin?"* or *"What supply chain risks does the company
+flag?"* in the "Ask the filing" box. Same budget guardrails as the AI
+narrative — every call logged to the shared spend ledger.
+
 ## How it works
 
 ```
-app/edgar.py      ticker → CIK → XBRL companyfacts → annual series + citations
-app/metrics.py    deterministic metrics, red/green flags, composite 0-100 score
-app/narrative.py  analyst summary: free template, or Claude (budget-guarded)
-app/main.py       FastAPI: /api/screen/{ticker}, /api/spend, static UI
-app/static/       single-page report UI
-mcp_server.py     MCP stdio server for agent clients
-tests/            offline metrics tests on synthetic filings
+app/edgar.py        ticker → CIK → XBRL companyfacts → annual series + citations
+app/metrics.py       deterministic metrics, red/green flags, composite 0-100 score
+app/narrative.py     analyst summary: free template, or Claude (budget-guarded)
+app/filing_text.py   fetches the latest 10-K document, splits it into real prose sections
+app/rag.py           chunks + embeds filing text into Chroma, answers questions grounded in retrieval
+app/main.py          FastAPI: /api/screen/{ticker}, /api/ask/{ticker}, /api/spend, static UI
+app/static/          single-page report UI
+mcp_server.py        MCP stdio server for agent clients
+tests/               offline tests on synthetic filings and synthetic filing text
 ```
 
 Design choices worth knowing:
@@ -96,6 +128,23 @@ The suite runs entirely offline against synthetic filings — a clean cash
 generator and a high-accrual archetype — and asserts flags, thresholds, grade
 caps, citation presence, and the M-Score model fallback.
 
+## Deploying live (Render free tier)
+
+`render.yaml` is included for a one-click Render deploy:
+
+1. Push this repo to GitHub (see below).
+2. On [render.com](https://render.com), New → Blueprint → select the repo.
+   Render reads `render.yaml` and provisions the web service automatically.
+3. In the service's Environment tab, set `ANTHROPIC_API_KEY` and
+   `LEDGERLENS_CONTACT` (both are marked `sync: false` in the blueprint, so
+   Render prompts for them instead of reading them from the repo — the `.env`
+   file itself is gitignored and never uploaded).
+4. Deploy. First request per ticker will be a little slower (cold start +
+   first-time filing fetch/embedding); subsequent requests are fast.
+
+Free tier spins down on inactivity, so the first hit after idle time will
+have a ~30-60s cold start — expected behavior, not a bug.
+
 ## Known limitations (v1)
 
 - Annual (10-K) data only — quarterly screening is the next milestone.
@@ -104,6 +153,9 @@ caps, citation presence, and the M-Score model fallback.
 - Statistical screens have false positives by design: hypergrowth companies
   trip Beneish-style signals. A flag is a reason to read the filing, not a
   conclusion about the company.
+- RAG answers are only as good as the retrieved excerpts — always cited, but
+  as with any retrieval system, an obliquely-phrased question can miss the
+  right chunk. The system says so rather than guessing.
 
 ## Disclaimer
 

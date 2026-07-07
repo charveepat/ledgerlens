@@ -124,6 +124,20 @@
       <div style="overflow-x:auto"><table id="trend"></table></div>
       <div class="note" id="coverage"></div>
     </section>
+
+    <section>
+      <h3>Ask the filing</h3>
+      <div class="search" style="margin:0 0 8px">
+        <input id="question" style="max-width:none; text-transform:none" placeholder="e.g. What does management say about margin pressure?"
+               onkeydown="if(event.key==='Enter')askFiling()">
+        <button id="askbtn" onclick="askFiling()">Ask</button>
+      </div>
+      <div class="hint">Answers are retrieved from the actual 10-K text (Business, Risk Factors, MD&amp;A) — grounded, cited by Item, and refuse to guess if the filing doesn't address it. Uses API credits.</div>
+      <div class="narrative" id="askresult" style="display:none; margin-top:14px">
+        <p id="askanswer" style="white-space:pre-wrap"></p>
+        <div class="nar-meta" id="askmeta"></div>
+      </div>
+    </section>
   </div>
 
   <footer>
@@ -210,6 +224,36 @@ function render(rep) {
   }
   $('trend').innerHTML = html + '</tbody>';
   $('coverage').textContent = rep.coverage_note || '';
+  currentTicker = rep.ticker;
+  $('askresult').style.display = 'none';
+  $('question').value = '';
+}
+
+let currentTicker = null;
+
+async function askFiling() {
+  const q = $('question').value.trim();
+  if (!q || !currentTicker) return;
+  $('askbtn').disabled = true;
+  $('askresult').style.display = 'block';
+  $('askanswer').textContent = 'Retrieving relevant filing excerpts and asking Claude…';
+  $('askmeta').textContent = '';
+  try {
+    const r = await fetch(`/api/ask/${currentTicker}`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({question: q}),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || r.statusText);
+    $('askanswer').textContent = data.answer;
+    const items = [...new Set(data.citations.map(c => `Item ${c.item}`))].join(', ');
+    $('askmeta').textContent = `Grounded in: ${items} · ${data.filing.form} filed ${data.filing.filed} · ` +
+      `$${data.usd.toFixed(4)} this call · $${data.total_usd.toFixed(4)} of $${data.budget_usd.toFixed(2)} budget used`;
+  } catch (e) {
+    $('askanswer').textContent = 'Error: ' + e.message;
+  } finally {
+    $('askbtn').disabled = false;
+  }
 }
 </script>
 </body>
