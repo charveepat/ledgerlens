@@ -44,11 +44,12 @@ def read_ledger() -> dict:
     return {"total_usd": 0.0, "calls": []}
 
 
-def _record(ticker: str, tokens_in: int, tokens_out: int, usd: float) -> dict:
+def _record(ticker: str, tokens_in: int, tokens_out: int, usd: float, kind: str = "narrative") -> dict:
     ledger = read_ledger()
     ledger["calls"].append({
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         "ticker": ticker,
+        "kind": kind,
         "model": MODEL,
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
@@ -58,6 +59,25 @@ def _record(ticker: str, tokens_in: int, tokens_out: int, usd: float) -> dict:
     LEDGER.parent.mkdir(exist_ok=True)
     LEDGER.write_text(json.dumps(ledger, indent=2))
     return ledger
+
+
+def record_spend(ticker: str, tokens_in: int, tokens_out: int, usd: float, kind: str = "narrative") -> dict:
+    """Public wrapper so other modules (e.g. rag.py) share one spend ledger."""
+    return _record(ticker, tokens_in, tokens_out, usd, kind=kind)
+
+
+def api_key() -> str | None:
+    return _api_key()
+
+
+def check_budget() -> None:
+    """Raise if the shared spend ledger has hit its cap. Call before any LLM call."""
+    ledger = read_ledger()
+    if ledger["total_usd"] >= SPEND_LIMIT_USD:
+        raise RuntimeError(
+            f"LLM spend limit reached (${ledger['total_usd']:.2f} of "
+            f"${SPEND_LIMIT_USD:.2f} budget). Generation disabled."
+        )
 
 
 def template_narrative(report: dict) -> str:

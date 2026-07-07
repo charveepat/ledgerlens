@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .edgar import EdgarError, fetch_annual_series
 from .metrics import run_screen
 from . import narrative
+from . import rag
 
-app = FastAPI(title="LedgerLens", version="0.1.0")
+app = FastAPI(title="LedgerLens", version="0.2.0")
 STATIC = Path(__file__).resolve().parent / "static"
 
 
@@ -32,6 +33,19 @@ def screen(ticker: str, ai: bool = Query(False, description="Generate AI narrati
     else:
         report["narrative"] = {"text": narrative.template_narrative(report), "source": "template"}
     return report
+
+
+@app.post("/api/ask/{ticker}")
+def ask(ticker: str, payload: dict = Body(...)):
+    question = (payload.get("question") or "").strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Missing 'question' in request body.")
+    try:
+        return rag.ask(ticker, question)
+    except EdgarError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=402, detail=str(e))
 
 
 @app.get("/api/spend")
