@@ -159,6 +159,12 @@ const fmt = {
   bn:  v => v==null ? '—' : curSym + (Math.abs(v)>=1e12 ? (v/1e12).toFixed(1)+'T' : Math.abs(v)>=1e9 ? (v/1e9).toFixed(1)+'B' : (v/1e6).toFixed(0)+'M'),
 };
 
+// deep link: /?t=AAPL auto-runs a screen on load
+window.addEventListener('DOMContentLoaded', () => {
+  const t = new URLSearchParams(location.search).get('t');
+  if (t) { $('ticker').value = t; runScreen(false); }
+});
+
 async function runScreen(ai=false) {
   const t = $('ticker').value.trim().toUpperCase();
   if (!t) return;

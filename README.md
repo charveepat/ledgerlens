@@ -167,4 +167,4 @@ LedgerLens is a research and educational tool, not investment advice.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+AGPL-3.0 — see [LICENSE](LICENSE). This repo is the open core: the screening engine, EDGAR client, metrics, and RAG layer are fully open source, including if run as a network service (the AGPL's core condition). Future paid-tier features (the deep-dive investigator agent, hosted monitoring/alerts) are planned as separate, closed components layered on top of this open core — not a relicensing of what's here.
