@@ -26,6 +26,37 @@ actual 10-K text, cited by Item section:
 > Value-at-Risk model with 95% confidence, Apple estimates a maximum one-day
 > loss of $590 million (2025)... (Item 7A)
 
+## Does it work?
+
+Yes — tested against SEC enforcement history. Full methodology and results in
+[METHODOLOGY.md](METHODOLOGY.md).
+
+**Short version:** I ran LedgerLens in time-travel mode against 67 companies
+that the SEC later charged with accounting violations (Accounting & Auditing
+Enforcement Releases, 2012–2026), using only pre-enforcement filing data. I
+also ran it against 87 large-cap controls never named in an AAER.
+
+After classifying all 67 cases by charge type:
+
+| Case type | n | Sensitivity |
+|---|---|---|
+| **Earnings manipulation** (revenue inflation, accrual fraud, expense misstatement) | 29 | **55%** |
+| FCPA / bribery | 17 | 29% |
+| Internal controls / disclosure failures | 17 | 24% |
+| **All 67 cases (mixed)** | 67 | 40% |
+
+The screen is designed to catch accrual-side manipulation — FCPA and
+controls-only cases shouldn't fire accrual signals, and they largely don't.
+On the cases that matter: **55% sensitivity, 21% false-alarm rate, ~2.6×
+lift over baseline**, with a median **3-year lead time** before enforcement.
+
+The detection rule (weighted flag-years score ≥ 2 across a 5-year window)
+was validated out-of-sample via repeated 5-fold cross-validation (100 folds):
+sensitivity and lift held within rounding of the in-sample figures.
+
+A flag is a reason to read the filing, not a verdict. See [METHODOLOGY.md](METHODOLOGY.md)
+for all thresholds, formulas, and known limitations.
+
 ## Why I built this
 
 I've never worked in equity research. I come from FP&A, and I kept reading about
@@ -115,6 +146,10 @@ Design choices worth knowing:
   tags so a tag switch doesn't blank out history.
 - **A high-severity flag caps the grade at B.** No amount of offsetting
   strengths lets a company with a major flag screen as an A.
+- **Weighted flag-years rule.** Beyond single-year flags, LedgerLens scores
+  the full 5-year window: 1.0 per high-severity year + 0.5 per medium-severity
+  year. A persistent pattern (score ≥ 2) is flagged separately — this is the
+  rule validated against SEC AAER cases (see [METHODOLOGY.md](METHODOLOGY.md)).
 - **LLM cost guardrails.** Every narrative call is logged to a local spend
   ledger with token counts and dollar cost, and generation hard-stops at the
   configured budget (`SPEND_LIMIT_USD` in `app/narrative.py`).
@@ -133,7 +168,7 @@ caps, citation presence, and the M-Score model fallback.
 
 `render.yaml` is included for a one-click Render deploy:
 
-1. Push this repo to GitHub (see below).
+1. Push this repo to GitHub.
 2. On [render.com](https://render.com), New → Blueprint → select the repo.
    Render reads `render.yaml` and provisions the web service automatically.
 3. In the service's Environment tab, set `ANTHROPIC_API_KEY` and
