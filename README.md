@@ -1,6 +1,6 @@
 # LedgerLens
 
-**Forensic earnings-quality screens for US-listed companies — every number cited
+**Forensic earnings-quality screens for US-listed companies, every number cited
 to the SEC filing it came from.**
 
 Type a ticker → a scored report in seconds: Sloan accruals, cash conversion,
@@ -22,13 +22,13 @@ actual 10-K text, cited by Item section:
 
 > **Q: What does the company say about foreign currency risk?**
 > Apple faces substantial foreign exchange exposure across multiple
-> dimensions (Item 1A — Risk Factors, Item 7A — Market Risk)... Using a
+> dimensions (Item 1A, Risk Factors, Item 7A, Market Risk)... Using a
 > Value-at-Risk model with 95% confidence, Apple estimates a maximum one-day
 > loss of $590 million (2025)... (Item 7A)
 
 ## Does it work?
 
-Yes — tested against SEC enforcement history. Full methodology and results in
+Yes, tested against SEC enforcement history. Full methodology and results in
 [METHODOLOGY.md](METHODOLOGY.md).
 
 **Short version:** I ran LedgerLens in time-travel mode against 67 companies
@@ -45,7 +45,7 @@ After classifying all 67 cases by charge type:
 | Internal controls / disclosure failures | 17 | 24% |
 | **All 67 cases (mixed)** | 67 | 40% |
 
-The screen is designed to catch accrual-side manipulation — FCPA and
+The screen is designed to catch accrual-side manipulation, FCPA and
 controls-only cases shouldn't fire accrual signals, and they largely don't.
 On the cases that matter: **55% sensitivity, 21% false-alarm rate, ~2.6×
 lift over baseline**, with a median **3-year lead time** before enforcement.
@@ -60,7 +60,7 @@ for all thresholds, formulas, and known limitations.
 ## Why I built this
 
 I've never worked in equity research. I come from FP&A, and I kept reading about
-how forensic analysts catch earnings trouble before the market does — accruals
+how forensic analysts catch earnings trouble before the market does, accruals
 running ahead of cash, receivables outpacing revenue. I wanted to know whether
 someone outside that world could build the tool instead of just reading about it.
 
@@ -81,7 +81,7 @@ cp .env.example .env          # set LEDGERLENS_CONTACT (SEC asks for a contact
 # open http://localhost:8742 and type a ticker
 ```
 
-No API keys, accounts, or paid data needed for screening — SEC EDGAR is free.
+No API keys, accounts, or paid data needed for screening, SEC EDGAR is free.
 
 ## MCP server (agent integration)
 
@@ -98,7 +98,7 @@ LedgerLens is callable by any MCP client (Claude Desktop, Claude Code, agents):
 
 Tools: `ledgerlens_screen_ticker` (single-company screen, markdown or full JSON)
 and `ledgerlens_compare_peers` (ranked comparison of 2–8 tickers). The server
-returns deterministic, filing-cited data — the calling agent does the narration,
+returns deterministic, filing-cited data, the calling agent does the narration,
 so it can't misquote a number that isn't in a 10-K.
 
 ## RAG: ask the filing a question
@@ -120,7 +120,7 @@ when the filing doesn't address the question.
 Try it: run a screen, then ask something like *"How does management describe
 the trend in gross margin?"* or *"What supply chain risks does the company
 flag?"* in the "Ask the filing" box. Same budget guardrails as the AI
-narrative — every call logged to the shared spend ledger.
+narrative, every call logged to the shared spend ledger.
 
 ## How it works
 
@@ -148,7 +148,7 @@ Design choices worth knowing:
   strengths lets a company with a major flag screen as an A.
 - **Weighted flag-years rule.** Beyond single-year flags, LedgerLens scores
   the full 5-year window: 1.0 per high-severity year + 0.5 per medium-severity
-  year. A persistent pattern (score ≥ 2) is flagged separately — this is the
+  year. A persistent pattern (score ≥ 2) is flagged separately, this is the
   rule validated against SEC AAER cases (see [METHODOLOGY.md](METHODOLOGY.md)).
 - **LLM cost guardrails.** Every narrative call is logged to a local spend
   ledger with token counts and dollar cost, and generation hard-stops at the
@@ -160,8 +160,8 @@ Design choices worth knowing:
 .venv/bin/pytest
 ```
 
-The suite runs entirely offline against synthetic filings — a clean cash
-generator and a high-accrual archetype — and asserts flags, thresholds, grade
+The suite runs entirely offline against synthetic filings, a clean cash
+generator and a high-accrual archetype, and asserts flags, thresholds, grade
 caps, citation presence, and the M-Score model fallback.
 
 ## Deploying live (Render free tier)
@@ -173,17 +173,17 @@ caps, citation presence, and the M-Score model fallback.
    Render reads `render.yaml` and provisions the web service automatically.
 3. In the service's Environment tab, set `ANTHROPIC_API_KEY` and
    `LEDGERLENS_CONTACT` (both are marked `sync: false` in the blueprint, so
-   Render prompts for them instead of reading them from the repo — the `.env`
+   Render prompts for them instead of reading them from the repo, the `.env`
    file itself is gitignored and never uploaded).
 4. Deploy. First request per ticker will be a little slower (cold start +
    first-time filing fetch/embedding); subsequent requests are fast.
 
 Free tier spins down on inactivity, so the first hit after idle time will
-have a ~30-60s cold start — expected behavior, not a bug.
+have a ~30-60s cold start, expected behavior, not a bug.
 
 ## Known limitations (v1)
 
-- Annual (10-K / 20-F) data only — quarterly screening is the next milestone.
+- Annual (10-K / 20-F) data only, quarterly screening is the next milestone.
 - Covers US-GAAP filers and foreign 20-F filers under IFRS (Indian ADRs like
   Infosys, plus SAP, Toyota, etc.), reported in the filer's own currency. Some
   foreign ADRs (e.g. certain banks) submit no XBRL to EDGAR and can't be
@@ -192,9 +192,15 @@ have a ~30-60s cold start — expected behavior, not a bug.
 - Statistical screens have false positives by design: hypergrowth companies
   trip Beneish-style signals. A flag is a reason to read the filing, not a
   conclusion about the company.
-- RAG answers are only as good as the retrieved excerpts — always cited, but
+- RAG answers are only as good as the retrieved excerpts, always cited, but
   as with any retrieval system, an obliquely-phrased question can miss the
   right chunk. The system says so rather than guessing.
+
+## What this proves
+
+- An accounting research literature (Sloan accruals, Beneish M-Score, cash conversion) turned into a tool that runs on live SEC data, with every number traceable to the filing it came from.
+- Grounding as a design rule: the language model never sees a figure the pipeline did not compute.
+- The same discipline, evidence first and citation always, is the one used in my model-risk research.
 
 ## Disclaimer
 
@@ -202,4 +208,4 @@ LedgerLens is a research and educational tool, not investment advice.
 
 ## License
 
-AGPL-3.0 — see [LICENSE](LICENSE). This repo is the open core: the screening engine, EDGAR client, metrics, and RAG layer are fully open source, including if run as a network service (the AGPL's core condition). Future paid-tier features (the deep-dive investigator agent, hosted monitoring/alerts) are planned as separate, closed components layered on top of this open core — not a relicensing of what's here.
+AGPL-3.0, see [LICENSE](LICENSE). This repo is the open core: the screening engine, EDGAR client, metrics, and RAG layer are fully open source, including if run as a network service (the AGPL's core condition). Future paid-tier features (the deep-dive investigator agent, hosted monitoring/alerts) are planned as separate, closed components layered on top of this open core, not a relicensing of what's here.
